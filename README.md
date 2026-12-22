@@ -66,12 +66,30 @@ app.add_middleware(
 @app.get("/api/data")
 def handler(request: Request):
     result = request.state.sentinel  # SentinelResult | None
-    if result and result.caller_type == "bot":
+    if result and result.caller_type == "BOT_SCRAPER":
         return {"blocked": True}
     return {"ok": True}
 ```
 
 The default middleware mode is `"background"` so FingerprintIQ inspection does not add network latency to the request path. Use `mode="blocking"` only when the handler needs `request.state.sentinel` before responding.
+
+### Verified agents
+
+`result.agent` says which known agent, crawler, SDK or CLI the request claims to be. `verified` is true only when a Web Bot Auth signature or the operator's published IP list proves it. `contradicted` is true when the request's own signature disproves the claim. `reason` says why an agent is not verified.
+
+```python
+agent = result.agent  # SentinelAgent | None
+if agent and agent.verified:
+    print(agent.operator, agent.name, agent.verification)
+```
+
+Pass `authority="api.example.com"` if a proxy rewrites `Host` or your server accepts any `Host`. Pass `client_ip` to check operators' published IP lists. It receives the ASGI scope and must return an address callers cannot forge, for example `lambda scope: scope["client"][0]` when uvicorn's `--forwarded-allow-ips` names your proxies.
+
+### What is sent
+
+Sentinel fingerprints which headers a request carries, so every header **name** is sent. Values are replaced with `[redacted]` before they leave your server, except these: `user-agent`, `host`, `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for`, `cf-ipcountry`, `cf-ja4`, `signature`, `signature-input`, `signature-agent` and `content-digest`. The method and path are sent; the query string and body are not.
+
+Versions before 0.3.0 sent every header value, including `Cookie` and `Authorization`. Please upgrade.
 
 ## Pulse — CLI analytics
 

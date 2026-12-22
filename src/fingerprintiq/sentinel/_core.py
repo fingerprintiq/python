@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Literal, TypedDict, Union
@@ -32,12 +32,54 @@ JsonValue = Union[
 ]
 JsonObject = Mapping[str, JsonValue]
 
+REDACTED = "[redacted]"
 
-class SentinelInspectBody(TypedDict):
+# The only header values that leave your server. Sentinel fingerprints which
+# header names are present, so the rest are sent by name with "[redacted]".
+SENT_VALUES = frozenset(
+    {
+        "user-agent",
+        "host",
+        # Caller network
+        "cf-connecting-ip",
+        "x-real-ip",
+        "x-forwarded-for",
+        "cf-ipcountry",
+        "cf-ja4",
+        # Web Bot Auth
+        "signature",
+        "signature-input",
+        "signature-agent",
+        "content-digest",
+    }
+)
+
+
+class SentinelInspectBody(TypedDict, total=False):
     userAgent: str
     headers: dict[str, str]
     method: str
     path: str
+    ip: str
+    authority: str
+    scheme: str
+    hasQuery: bool
+
+
+def merge_headers(pairs: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """Join repeated headers with a comma instead of keeping only the last one."""
+    merged: dict[str, str] = {}
+    for name, value in pairs:
+        key = name.lower()
+        merged[key] = f"{merged[key]}, {value}" if key in merged else value
+    return merged
+
+
+def redact_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    return {
+        name: value if name in SENT_VALUES else REDACTED
+        for name, value in merge_headers(headers.items()).items()
+    }
 
 
 def _as_json_object(value: JsonValue | None) -> JsonObject:
@@ -58,6 +100,43 @@ def _as_float(value: JsonValue | None, default: float = 0.0) -> float:
 
 
 @dataclass
+class SentinelAgent:
+    """The agent, crawler or client a request says it is."""
+
+    name: str
+    operator: str
+    # training | search | user_action | preview | seo | framework | sdk | cli.
+    # None for a signed agent we have no record of.
+    purpose: str | None
+    # True only with proof. A user agent alone is never proof.
+    verified: bool
+    verification: str | None  # "signature" | "ip_range"
+    # The request claims an identity that its own signature disproves.
+    contradicted: bool
+    # Why the agent is not verified. None when it is.
+    reason: str | None
+
+    @classmethod
+    def from_api(cls, data: JsonValue | None) -> SentinelAgent | None:
+        if not isinstance(data, Mapping):
+            return None
+
+        def text(key: str) -> str | None:
+            value = data.get(key)
+            return value if isinstance(value, str) else None
+
+        return cls(
+            name=text("name") or "",
+            operator=text("operator") or "",
+            purpose=text("purpose"),
+            verified=data.get("verified") is True,
+            verification=text("verification"),
+            contradicted=data.get("contradicted") is True,
+            reason=text("reason"),
+        )
+
+
+@dataclass
 class SentinelResult:
     """Classification result for an API caller.
 
@@ -69,6 +148,7 @@ class SentinelResult:
     reasons: list[str] = field(default_factory=list)
     metadata: JsonObject = field(default_factory=dict)
     raw: JsonObject = field(default_factory=dict)
+    agent: SentinelAgent | None = None
 
     @classmethod
     def from_api(cls, data: JsonObject) -> SentinelResult:
@@ -76,10 +156,11 @@ class SentinelResult:
         reasons = [str(r) for r in reasons_raw] if isinstance(reasons_raw, list) else []
         return cls(
             caller_type=str(data.get("callerType", "unknown")),
-            confidence=_as_float(data.get("confidence")),
+            confidence=_as_float(data.get("callerConfidence", data.get("confidence"))),
             reasons=reasons,
             metadata=dict(_as_json_object(data.get("metadata"))),
             raw=dict(data),
+            agent=SentinelAgent.from_api(data.get("agent")),
         )
 
 
@@ -88,6 +169,10 @@ class Sentinel:
 
     Most users will install the FastAPI middleware instead of instantiating this
     directly. See `fingerprintiq.sentinel.fastapi.SentinelMiddleware`.
+
+    `authority` is the public host callers use, such as "api.example.com". Set it
+    when a proxy rewrites Host, or when your server accepts any Host: signed
+    agents are checked against this value.
     """
 
     def __init__(
@@ -96,12 +181,14 @@ class Sentinel:
         api_key: str,
         endpoint: str = DEFAULT_ENDPOINT,
         timeout: float = DEFAULT_SENTINEL_TIMEOUT,
+        authority: str | None = None,
     ) -> None:
         if not api_key:
             raise ValueError("api_key is required")
         self._api_key = api_key
         self._endpoint = endpoint
         self._timeout = timeout
+        self._authority = authority
         self._sync_client: httpx.Client | None = None
         self._async_client: httpx.AsyncClient | None = None
 
@@ -125,19 +212,24 @@ class Sentinel:
         method: str,
         url: str,
         headers: Mapping[str, str],
+        ip: str | None = None,
     ) -> SentinelInspectBody:
         parsed = urlparse(url)
-        user_agent = ""
-        for key, value in headers.items():
-            if key.lower() == "user-agent":
-                user_agent = value
-                break
-        return {
-            "userAgent": user_agent,
-            "headers": {k.lower(): v for k, v in headers.items()},
+        sent_headers = redact_headers(headers)
+        body: SentinelInspectBody = {
+            "userAgent": sent_headers.get("user-agent", ""),
+            "headers": sent_headers,
             "method": method.upper(),
             "path": parsed.path or "/",
         }
+        if ip:
+            body["ip"] = ip
+        if "signature-input" in sent_headers:
+            # What a signature can cover besides headers. The query string stays here.
+            body["authority"] = self._authority or parsed.netloc
+            body["scheme"] = parsed.scheme
+            body["hasQuery"] = bool(parsed.query)
+        return body
 
     def inspect_raw(
         self,
@@ -145,9 +237,15 @@ class Sentinel:
         method: str,
         url: str,
         headers: Mapping[str, str],
+        ip: str | None = None,
     ) -> SentinelResult:
+        """Classify one request.
+
+        `ip` is the caller's address, if you have it from a source callers cannot
+        forge. IP-range verification of agents only runs when it is set.
+        """
         client = self._get_sync()
-        body = self._build_body(method=method, url=url, headers=headers)
+        body = self._build_body(method=method, url=url, headers=headers, ip=ip)
         try:
             response = client.post(SENTINEL_PATH, json=body)
         except httpx.HTTPError as exc:
@@ -161,11 +259,13 @@ class Sentinel:
         method: str,
         url: str,
         headers: Mapping[str, str],
+        ip: str | None = None,
     ) -> SentinelResult:
         client = self._get_async()
         try:
             response = await client.post(
-                SENTINEL_PATH, json=self._build_body(method=method, url=url, headers=headers)
+                SENTINEL_PATH,
+                json=self._build_body(method=method, url=url, headers=headers, ip=ip),
             )
         except httpx.HTTPError as exc:
             raise wrap_httpx_error(exc) from exc

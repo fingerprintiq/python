@@ -66,6 +66,7 @@ def test_default_mode_does_not_wait_for_inspection(monkeypatch):
         method: str,
         url: str,
         headers: dict[str, str],
+        ip: str | None = None,
     ) -> SentinelResult:
         calls.append("started")
         await asyncio.sleep(0.2)
