@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -23,7 +24,9 @@ from fingerprintiq._http import (
 class IdentifyResult:
     """Result of a server-side visitor lookup.
 
-    Fields mirror the JS `IdentifyResponse` type with snake_case names.
+    `confidence` and `bot_probability` come from the latest visit, and are 0
+    when it has none on record. `ip_location` is not returned by the API and is
+    always None. The full response, visit history included, is in `raw`.
     """
 
     visitor_id: str
@@ -37,14 +40,16 @@ class IdentifyResult:
 
     @classmethod
     def from_api(cls, data: Mapping[str, Any]) -> IdentifyResult:
+        """Build from `GET /v1/visitors/{id}`. Scores are those of the latest visit."""
+        visits = data.get("visits") or []
+        latest: Mapping[str, Any] = visits[0] if visits else {}
         return cls(
             visitor_id=str(data["visitorId"]),
-            confidence=float(data.get("confidence", 0.0)),
-            bot_probability=float(data.get("botProbability", 0.0)),
-            ip_location=data.get("ipLocation"),
-            first_seen=data.get("firstSeen"),
-            last_seen=data.get("lastSeen"),
-            visits_count=data.get("visitsCount"),
+            confidence=float(latest.get("confidence") or 0.0),
+            bot_probability=float(latest.get("botProbability") or 0.0),
+            first_seen=data.get("firstSeenAt"),
+            last_seen=data.get("lastSeenAt"),
+            visits_count=data.get("visitCount"),
             raw=dict(data),
         )
 
@@ -53,16 +58,16 @@ class FingerprintIQ:
     """Synchronous Identify client.
 
     Use this from Python backends to look up a visitor the browser SDK already
-    identified. For async use, call `alookup()` / `aclose()` instead.
+    identified. It needs a secret key: public keys cannot read data. For async use, call `alookup()` / `aclose()` instead.
 
     Example:
-        >>> client = FingerprintIQ(api_key="fiq_live_...")
+        >>> client = FingerprintIQ(api_key="fiq_secret_...")
         >>> visitor = client.lookup(visitor_id="iq_abc123")
         >>> print(visitor.visitor_id, visitor.bot_probability)
         >>> client.close()
 
         # Or as a context manager:
-        >>> with FingerprintIQ(api_key="fiq_live_...") as client:
+        >>> with FingerprintIQ(api_key="fiq_secret_...") as client:
         ...     visitor = client.lookup(visitor_id="iq_abc123")
     """
 
@@ -103,7 +108,10 @@ class FingerprintIQ:
         """Look up a visitor by ID synchronously."""
         client = self._get_sync()
         try:
-            response = client.get(f"/v1/identify/{visitor_id}")
+            response = client.get(
+                f"/v1/visitors/{quote(visitor_id, safe='')}",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+            )
         except httpx.HTTPError as exc:
             raise wrap_httpx_error(exc) from exc
         raise_for_status(response)
@@ -113,7 +121,10 @@ class FingerprintIQ:
         """Look up a visitor by ID asynchronously."""
         client = self._get_async()
         try:
-            response = await client.get(f"/v1/identify/{visitor_id}")
+            response = await client.get(
+                f"/v1/visitors/{quote(visitor_id, safe='')}",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+            )
         except httpx.HTTPError as exc:
             raise wrap_httpx_error(exc) from exc
         raise_for_status(response)

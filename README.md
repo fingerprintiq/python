@@ -27,7 +27,7 @@ Requires Python 3.9+.
 ```python
 from fingerprintiq import FingerprintIQ
 
-with FingerprintIQ(api_key="fiq_live_...") as client:
+with FingerprintIQ(api_key="fiq_secret_...") as client:
     visitor = client.lookup(visitor_id="iq_abc123")
     print(visitor.visitor_id, visitor.bot_probability)
 ```
@@ -39,7 +39,7 @@ import asyncio
 from fingerprintiq import FingerprintIQ
 
 async def main() -> None:
-    client = FingerprintIQ(api_key="fiq_live_...")
+    client = FingerprintIQ(api_key="fiq_secret_...")
     try:
         visitor = await client.alookup(visitor_id="iq_abc123")
         print(visitor.bot_probability)
