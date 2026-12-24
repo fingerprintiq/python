@@ -40,6 +40,16 @@ def _inspect(url: str = "https://my.api/data", ip: str | None = None, **headers:
 
 
 @respx.mock
+def test_path_is_masked_except_for_a_signature_that_covers_it():
+    url = "https://my.api/api/auth/reset-password/9f8a7b6c5d4e3f2a1b0c"
+    masked = "/api/auth/reset-password/[redacted]"
+    assert _inspect(url)["path"] == masked
+    assert _inspect(url, Signature_Input='s=("@authority")')["path"] == masked
+    signed = _inspect(url, Signature_Input='s=("@authority" "@path")')
+    assert signed["path"] == "/api/auth/reset-password/9f8a7b6c5d4e3f2a1b0c"
+
+
+@respx.mock
 def test_secret_header_values_never_leave_the_process():
     body = _inspect(
         Cookie="session=s3cret",

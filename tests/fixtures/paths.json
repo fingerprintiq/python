@@ -1,0 +1,23 @@
+{
+  "/": "/",
+  "/api/orders": "/api/orders",
+  "/api/orders/1234567": "/api/orders/1234567",
+  "/api/auth/reset-password/9f8a7b6c5d4e3f2a1b0c": "/api/auth/reset-password/[redacted]",
+  "/api/auth/reset-password/confirm": "/api/auth/reset-password/confirm",
+  "/api/auth/invite/Ab3dE6gH": "/api/auth/invite/[redacted]",
+  "/api/v1/org/invitations/6f340bd7-4bd9-4788-aa38-5bf9e93247ed/accept": "/api/v1/org/invitations/[redacted]/accept",
+  "/verify-email/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl": "/verify-email/[redacted]",
+  "/verify/email": "/verify/email",
+  "/verify/step-2": "/verify/step-2",
+  "/users/jane@example.com/orders": "/users/[redacted]/orders",
+  "/users/jane%40example.com": "/users/[redacted]",
+  "/api/heartbeat/a1b2c3d4e5f6a7b8c9d0e1f2": "/api/heartbeat/:id",
+  "/api/heartbeat/kQwErTyUiOpAsDfGhJkLzXcV": "/api/heartbeat/:id",
+  "/api/projects/6f340bd7-4bd9-4788-aa38-5bf9e93247ed/keys": "/api/projects/:id/keys",
+  "/api/orgs/org_g24xp613dw66ls5v": "/api/orgs/:id",
+  "/tokens/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": "/tokens/:id",
+  "/shop/eyebrow-pencils.html": "/shop/eyebrow-pencils.html",
+  "/accept-payments/powerloom-v2": "/accept-payments/powerloom-v2",
+  "/docs/JavaScript": "/docs/JavaScript",
+  "/bad/%E0%A4%A": "/bad/%E0%A4%A"
+}

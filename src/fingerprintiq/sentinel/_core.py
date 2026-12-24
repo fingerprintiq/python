@@ -17,6 +17,7 @@ from fingerprintiq._http import (
     raise_for_status,
     wrap_httpx_error,
 )
+from fingerprintiq.sentinel._paths import REDACTED, mask_path, signs_path
 
 SENTINEL_PATH = "/v1/sentinel/inspect"
 DEFAULT_SENTINEL_TIMEOUT = 1.0
@@ -31,8 +32,6 @@ JsonValue = Union[
     Mapping[str, "JsonValue"],
 ]
 JsonObject = Mapping[str, JsonValue]
-
-REDACTED = "[redacted]"
 
 # The only header values that leave your server. Sentinel fingerprints which
 # header names are present, so the rest are sent by name with "[redacted]".
@@ -216,11 +215,14 @@ class Sentinel:
     ) -> SentinelInspectBody:
         parsed = urlparse(url)
         sent_headers = redact_headers(headers)
+        path = parsed.path or "/"
         body: SentinelInspectBody = {
             "userAgent": sent_headers.get("user-agent", ""),
             "headers": sent_headers,
             "method": method.upper(),
-            "path": parsed.path or "/",
+            "path": path
+            if signs_path(sent_headers.get("signature-input", ""))
+            else mask_path(path),
         }
         if ip:
             body["ip"] = ip

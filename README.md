@@ -87,9 +87,9 @@ Pass `authority="api.example.com"` if a proxy rewrites `Host` or your server acc
 
 ### What is sent
 
-Sentinel fingerprints which headers a request carries, so every header **name** is sent. Values are replaced with `[redacted]` before they leave your server, except these: `user-agent`, `host`, `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for`, `cf-ipcountry`, `cf-ja4`, `signature`, `signature-input`, `signature-agent` and `content-digest`. The method and path are sent; the query string and body are not.
+Sentinel fingerprints which headers a request carries, so every header **name** is sent. Values are replaced with `[redacted]` before they leave your server, except these: `user-agent`, `host`, `cf-connecting-ip`, `x-real-ip`, `x-forwarded-for`, `cf-ipcountry`, `cf-ja4`, `signature`, `signature-input`, `signature-agent` and `content-digest`. The method and path are sent; the query string and body are not. In the path, IDs are replaced with `:id`, and reset links, invites, sign-in tokens and email addresses with `[redacted]`, unless the caller's signature covers the path.
 
-Versions before 0.3.0 sent every header value, including `Cookie` and `Authorization`. Please upgrade.
+Versions before 0.3.0 sent every header value, including `Cookie` and `Authorization`. Versions before 0.3.1 sent the path as it was. Please upgrade.
 
 ## Pulse — CLI analytics
 
