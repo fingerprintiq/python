@@ -107,6 +107,23 @@ def test_result_exposes_agent_and_confidence():
 
 
 @respx.mock
+def test_agent_carries_identity_and_evidence():
+    evidence = {
+        "userAgent": "Claude-Agent",
+        "signature": None,
+        "ip": {"result": "ruled_out", "source": "https://claude.com/.well-known/sail"},
+    }
+    added = {"identity": "contradicted", "summary": "Says it is.", "evidence": evidence}
+    response = {**API_RESPONSE, "agent": {**API_RESPONSE["agent"], **added}}
+    respx.post(ENDPOINT).mock(return_value=Response(200, json=response))
+    with Sentinel(api_key="fiq_live_test") as sentinel:
+        agent = sentinel.inspect_raw(method="GET", url="https://my.api/", headers={}).agent
+    assert agent.identity == "contradicted"
+    assert agent.summary == "Says it is."
+    assert agent.evidence == evidence
+
+
+@respx.mock
 def test_older_api_response_without_agent():
     respx.post(ENDPOINT).mock(return_value=Response(200, json={"callerType": "UNKNOWN"}))
     with Sentinel(api_key="fiq_live_test") as sentinel:

@@ -75,7 +75,7 @@ The default middleware mode is `"background"` so FingerprintIQ inspection does n
 
 ### Verified agents
 
-`result.agent` says which known agent, crawler, SDK or CLI the request claims to be. `verified` is true only when a Web Bot Auth signature or the operator's published IP list proves it. `contradicted` is true when the request's own signature disproves the claim. `reason` says why an agent is not verified.
+`result.agent` says which known agent, crawler, SDK or CLI the request claims to be. `verified` is true only when a Web Bot Auth signature or the operator's published IP list proves it. `contradicted` is true when a signature or the operator's own IP list disproves the claim. `reason` says why an agent is not verified. `identity` has the same answer in one word (`signed`, `ip_verified`, `declared` or `contradicted`), and `summary` explains it in a sentence.
 
 ```python
 agent = result.agent  # SentinelAgent | None
@@ -83,7 +83,7 @@ if agent and agent.verified:
     print(agent.operator, agent.name, agent.verification)
 ```
 
-Pass `authority="api.example.com"` if a proxy rewrites `Host` or your server accepts any `Host`. Pass `client_ip` to check operators' published IP lists. It receives the ASGI scope and must return an address callers cannot forge, for example `lambda scope: scope["client"][0]` when uvicorn's `--forwarded-allow-ips` names your proxies.
+Pass `authority="api.example.com"` if a proxy rewrites `Host` or your server accepts any `Host`. Pass `client_ip` to check operators' published IP lists. It receives the ASGI scope and must return an address callers cannot forge, for example `lambda scope: scope["client"][0]` when uvicorn's `--forwarded-allow-ips` names your proxies. If it returns your proxy's address instead, real agents can show up as `contradicted`.
 
 ### What is sent
 

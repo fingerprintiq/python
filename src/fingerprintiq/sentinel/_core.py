@@ -104,16 +104,22 @@ class SentinelAgent:
 
     name: str
     operator: str
-    # training | search | user_action | preview | seo | framework | sdk | cli.
+    # training | search | user_action | preview | seo | ads | framework | sdk | cli.
     # None for a signed agent we have no record of.
     purpose: str | None
     # True only with proof. A user agent alone is never proof.
     verified: bool
     verification: str | None  # "signature" | "ip_range"
-    # The request claims an identity that its own signature disproves.
+    # A signature or the operator's own address list disproves the claim.
     contradicted: bool
     # Why the agent is not verified. None when it is.
     reason: str | None
+    # signed | ip_verified | declared | contradicted
+    identity: str | None = None
+    # `identity` and `reason` in one plain sentence.
+    summary: str | None = None
+    # What was checked: keys "userAgent", "signature" and "ip".
+    evidence: Mapping[str, JsonValue] | None = None
 
     @classmethod
     def from_api(cls, data: JsonValue | None) -> SentinelAgent | None:
@@ -124,6 +130,7 @@ class SentinelAgent:
             value = data.get(key)
             return value if isinstance(value, str) else None
 
+        evidence = data.get("evidence")
         return cls(
             name=text("name") or "",
             operator=text("operator") or "",
@@ -132,6 +139,9 @@ class SentinelAgent:
             verification=text("verification"),
             contradicted=data.get("contradicted") is True,
             reason=text("reason"),
+            identity=text("identity"),
+            summary=text("summary"),
+            evidence=evidence if isinstance(evidence, Mapping) else None,
         )
 
 
