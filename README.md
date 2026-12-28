@@ -80,6 +80,7 @@ asyncio.run(main())
 
 ```python
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fingerprintiq.sentinel.fastapi import SentinelMiddleware
 
 app = FastAPI()
@@ -93,12 +94,39 @@ app.add_middleware(
 @app.get("/api/data")
 def handler(request: Request):
     result = request.state.sentinel  # SentinelResult | None
-    if result and result.caller_type == "BOT_SCRAPER":
-        return {"blocked": True}
+    # An agent that is not who it says, or a script that pretends to be a browser.
+    is_fake = result and result.agent and result.agent.contradicted
+    if result and (is_fake or result.caller_type == "BROWSER_AUTOMATED"):
+        return JSONResponse({"error": "Not allowed"}, status_code=403)
     return {"ok": True}
 ```
 
+Do not refuse every `BOT_SCRAPER`: Google and the preview of a shared link are in it.
+
 The default middleware mode is `"background"` so FingerprintIQ inspection does not add network latency to the request path. Use `mode="blocking"` only when the handler needs `request.state.sentinel` before responding.
+
+### Which requests we look at
+
+```python
+import re
+
+app.add_middleware(
+    SentinelMiddleware,
+    api_key="fiq_live_...",
+    ignore_paths=["/internal", re.compile(r"^/v\d+/ping$")],
+    aggregate_only_paths=["/api/status"],
+    raw_sample_rate=0.25,
+)
+```
+
+- `ignore_paths`: never sent to us, so `request.state.sentinel` is `None`. Images, scripts, styles, fonts, `/assets/`, `/static/`, `/favicon.ico` and `/robots.txt` are always skipped.
+- `aggregate_only_paths`: counted in the totals, but not listed one by one. `/health`, `/api/health`, `/v1/health`, `/api/auth/ok`, `/api/auth/get-session`, `/api/openapi.json` and `/v1/openapi.json` always are.
+- `sample_rate`: the share of the other requests that we get, from 0 to 1. The default is 1.
+- `raw_sample_rate`: the share of requests that we list one by one, from 0 to 1. The totals count all of them. The default is 1.
+
+A path is a string, which also covers what is below it (`"/internal"` covers `"/internal/jobs"`), a compiled pattern, or a function that gets the path and the ASGI scope and returns `True` or `False`. Your paths are added to ours.
+
+`Sentinel(...).inspect_raw()` looks at every request you give it. It takes `aggregate_only=True` for one request, and `Sentinel` takes `raw_sample_rate`.
 
 The key must have **Sentinel** ticked under API Keys in the dashboard. When our API refuses the key, your requests go on and one warning in the `fingerprintiq` logger says why.
 
@@ -129,6 +157,10 @@ pulse = Pulse(api_key="fiq_live_...", tool="my-cli", version="1.2.3")
 pulse.track("deploy", metadata={"duration_ms": 1234, "success": True})
 pulse.shutdown()  # or let atexit handle it
 ```
+
+`track()` only puts the command in a queue. A background thread reads the machine and sends the commands, after 30 seconds or 25 commands. `shutdown()` sends what is waiting and returns when we have it. When we do not answer, it gives up after about 1 second for one request and 2 seconds in all, and your tool goes on.
+
+When we cannot be reached, the last 500 commands wait in memory for the next try. Commands after `shutdown()` are not recorded. Only the process that made the `Pulse` sends: after a fork, such as in a `multiprocessing` worker on Linux, call `track()` in the parent or make a new `Pulse`.
 
 Check that it works:
 

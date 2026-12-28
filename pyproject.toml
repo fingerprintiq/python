@@ -31,6 +31,8 @@ classifiers = [
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: Security",
   "Topic :: Software Development :: Libraries :: Python Modules",
   "Typing :: Typed",
@@ -84,10 +86,8 @@ target-version = "py39"
 select = ["E", "F", "I", "W", "UP", "B", "SIM"]
 
 [tool.ruff.lint.per-file-ignores]
-# _transport.py intentionally swallows network errors silently (Pulse is fire-and-forget);
 # nested ifs in _fingerprint.py guard platform-specific attributes defensively;
 # ComSpec is the Windows env var casing.
-"src/fingerprintiq/pulse/_transport.py" = ["SIM105"]
 "src/fingerprintiq/pulse/_fingerprint.py" = ["SIM102", "SIM112"]
 
 [tool.mypy]

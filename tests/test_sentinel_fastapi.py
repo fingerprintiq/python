@@ -57,6 +57,16 @@ def test_middleware_sets_none_on_api_failure():
     assert response.json() == {"caller": None}
 
 
+@respx.mock
+def test_a_path_that_we_skip_has_no_result():
+    route = respx.post("https://fingerprintiq.com/v1/sentinel/inspect").mock(
+        return_value=Response(200, json=API_RESPONSE),
+    )
+    client = TestClient(_make_app(mode="blocking", ignore_paths=["/probe"]))
+    assert client.get("/probe").json() == {"caller": None}
+    assert not route.called
+
+
 def test_default_mode_does_not_wait_for_inspection(monkeypatch):
     calls: list[str] = []
 
@@ -67,6 +77,7 @@ def test_default_mode_does_not_wait_for_inspection(monkeypatch):
         url: str,
         headers: dict[str, str],
         ip: str | None = None,
+        aggregate_only: bool = False,
     ) -> SentinelResult:
         calls.append("started")
         await asyncio.sleep(0.2)

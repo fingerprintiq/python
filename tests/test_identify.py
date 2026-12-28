@@ -5,8 +5,8 @@ import respx
 from httpx import Response
 
 from fingerprintiq import FingerprintIQ
-from fingerprintiq.identify import IdentifyResult
 from fingerprintiq._errors import APIError, RateLimitError
+from fingerprintiq.identify import IdentifyResult
 
 # Shape returned by src/api/visitors.ts
 VISITOR_RESPONSE = {

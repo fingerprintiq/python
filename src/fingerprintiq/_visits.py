@@ -31,10 +31,11 @@ class VisitCheck:
 
     `visit` is the answer of https://docs.fingerprintiq.com/api/events, and None
     when there is a `problem`. `is_blocked`: one of your rules says block, or it
-    is a bot, also when the visit was used before or is too old. `needs_proof`: a rule says challenge, or there is a `problem`, so
-    ask for a confirmed email, a code or the like. `problem` says why there is no
-    visit: the page sent no ID, we do not know the ID, it was used before, it is
-    too old, or we could not be asked.
+    is a bot, also when the visit was used before or is too old. `needs_proof`: a
+    rule says challenge, or there is a `problem`, so ask for a confirmed email, a
+    code or the like. `problem` says why there is no visit: the page sent no ID,
+    we do not know the ID, it was used before, it is too old, or we could not be
+    asked.
     """
 
     visit: Mapping[str, Any] | None

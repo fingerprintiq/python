@@ -22,7 +22,11 @@ FAILURES = [
 def run(answer: Response | Exception) -> None:
     """A CLI that sends 3 events."""
     for path in ("identify", "event"):
-        respx.post(f"https://fingerprintiq.com/v1/pulse/{path}").mock(side_effect=[answer])
+        route = respx.post(f"https://fingerprintiq.com/v1/pulse/{path}")
+        if isinstance(answer, Response):
+            route.mock(return_value=answer)
+        else:
+            route.mock(side_effect=answer)
     pulse = Pulse(api_key="fiq_live_s3cret", tool="acme", version="2.4.0", respect_opt_out=False)
     for command in ("init", "build", "deploy"):
         pulse.track(command)
@@ -50,5 +54,6 @@ def test_says_that_the_events_have_left(monkeypatch, capsys):
 def test_says_what_went_wrong_without_the_key(answer, message, monkeypatch, capsys):
     monkeypatch.setenv("FINGERPRINTIQ_DEBUG", "1")
     run(answer)
-    # Once for the machine, once for the events.
-    assert capsys.readouterr() == ("", f"[fingerprintiq] {message}\n" * 2)
+    out, err = capsys.readouterr()
+    # One line for each time we asked for the machine. Its events are not sent, so they say nothing.
+    assert (out, set(err.splitlines())) == ("", {f"[fingerprintiq] {message}"})

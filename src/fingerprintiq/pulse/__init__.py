@@ -16,6 +16,7 @@ from fingerprintiq.pulse._transport import (
     DEFAULT_FLUSH_INTERVAL,
     DEFAULT_MAX_BATCH_SIZE,
     PulseTransport,
+    debug,
 )
 
 _OPT_OUT_VALUES = frozenset({"1", "true", "yes"})
@@ -34,12 +35,15 @@ class Pulse:
     """Track CLI usage and machine fingerprint events.
 
     Instantiate once at startup with the tool name and version, then call
-    `pulse.track(command)` for each invocation you want to record. Events are
-    batched and flushed on a background daemon thread; the process never blocks
-    on analytics.
+    `pulse.track(command)` for each invocation you want to record. A background
+    thread reads the machine and sends the commands, so your tool never waits
+    for us, except in `shutdown()`: 2 seconds at most, and that only when we do
+    not answer.
+
+    When we cannot be reached, the last 500 commands wait for the next try.
 
     Honors `DO_NOT_TRACK=1` and `FINGERPRINTIQ_OPTOUT=1` (and `=true`) by
-    default — set `respect_opt_out=False` to disable this check.
+    default. Set `respect_opt_out=False` to disable this check.
     """
 
     def __init__(
@@ -53,30 +57,20 @@ class Pulse:
         max_batch_size: int = DEFAULT_MAX_BATCH_SIZE,
         respect_opt_out: bool = True,
     ) -> None:
-        self._api_key = api_key
-        self._tool = tool
-        self._version = version
-        self._endpoint = endpoint
-        self._flush_interval = flush_interval
-        self._max_batch_size = max_batch_size
-        self._disabled = respect_opt_out and _is_opted_out()
         self._transport: PulseTransport | None = None
-        self._initialized = False
-
-    def _init(self) -> None:
-        if self._initialized or self._disabled:
+        if respect_opt_out and _is_opted_out():
             return
-        self._transport = PulseTransport(
-            api_key=self._api_key,
-            tool=self._tool,
-            version=self._version,
-            endpoint=self._endpoint,
-            flush_interval=self._flush_interval,
-            max_batch_size=self._max_batch_size,
-        )
-        fp = collect_machine_fingerprint()
-        self._transport.identify(fp)
-        self._initialized = True
+        try:
+            self._transport = PulseTransport(
+                api_key=api_key,
+                tool=tool,
+                version=version,
+                endpoint=endpoint,
+                flush_interval=flush_interval,
+                max_batch_size=max_batch_size,
+            )
+        except Exception as exc:  # Such as a SOCKS proxy that httpx has no package for.
+            debug(f"Pulse could not start. {exc}")
 
     def track(
         self,
@@ -84,9 +78,7 @@ class Pulse:
         *,
         metadata: Mapping[str, Any] | None = None,
     ) -> None:
-        if self._disabled:
-            return
-        self._init()
+        """Put a command in the queue. The first one also starts the background thread."""
         if self._transport is None:
             return
         event: dict[str, Any] = {
@@ -104,14 +96,17 @@ class Pulse:
         self._transport.enqueue(event)
 
     def flush(self) -> None:
-        if self._disabled or self._transport is None:
-            return
-        self._transport.flush()
+        """Send what is waiting now, in the background, instead of within 30 seconds."""
+        if self._transport is not None:
+            self._transport.flush()
 
     def shutdown(self) -> None:
-        if self._disabled or self._transport is None:
-            return
-        self._transport.shutdown()
+        """Send what is waiting before your tool ends. Python calls this at exit too.
+
+        Later commands are not recorded.
+        """
+        if self._transport is not None:
+            self._transport.shutdown()
 
 
 __all__ = [

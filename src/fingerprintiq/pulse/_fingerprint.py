@@ -7,15 +7,23 @@ is used.
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
 import hashlib
 import locale as locale_mod
 import os
 import platform
 import socket
+import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from decimal import ROUND_HALF_UP, Decimal
+
+try:
+    import psutil  # type: ignore[import-untyped]
+except ImportError:
+    psutil = None
 
 
 @dataclass
@@ -48,6 +56,15 @@ class MachineFingerprint:
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
+
+    def to_api(self) -> dict[str, object]:
+        """The same with the names of our API: `cpu_model` is `cpuModel`."""
+        return {_camel_case(name): value for name, value in asdict(self).items()}
+
+
+def _camel_case(name: str) -> str:
+    first, *rest = name.split("_")
+    return first + "".join(word.capitalize() for word in rest)
 
 
 # ─── normalization helpers ────────────────────────────────────────────────────
@@ -113,9 +130,6 @@ def _iface_order_from_getifaddrs() -> list[str] | None:
     Returns ``None`` when ``libc.getifaddrs`` isn't reachable (e.g. Windows),
     so the caller can fall back to psutil's native enumeration order.
     """
-    import ctypes
-    import ctypes.util
-
     libc_name = ctypes.util.find_library("c")
     if libc_name is None:
         return None
@@ -200,9 +214,7 @@ def _get_mac_address() -> str | None:
     Mirrors ``packages/pulse/src/fingerprint.ts:11-24`` so Node and Python
     CLIs on the same host collapse into one machine row in Pulse.
     """
-    try:
-        import psutil  # type: ignore[import-untyped]
-    except ImportError:
+    if psutil is None:
         return None
 
     addrs = psutil.net_if_addrs()
@@ -236,8 +248,6 @@ def _get_cpu_model() -> str | None:
     system = platform.system()
     try:
         if system == "Darwin":
-            import subprocess
-
             out = subprocess.check_output(
                 ["sysctl", "-n", "machdep.cpu.brand_string"],
                 stderr=subprocess.DEVNULL,
@@ -274,8 +284,6 @@ def _get_memory_bytes() -> int:
         pass
     try:
         if platform.system() == "Darwin":
-            import subprocess
-
             out = subprocess.check_output(
                 ["sysctl", "-n", "hw.memsize"],
                 stderr=subprocess.DEVNULL,
@@ -393,6 +401,13 @@ def _detect_package_manager() -> str | None:
     return None
 
 
+def _is_tty() -> bool:
+    try:
+        return sys.stdout.isatty()
+    except (AttributeError, ValueError):  # The tool has no stdout, or closed it already.
+        return False
+
+
 def _get_terminal_columns() -> int | None:
     try:
         size = os.get_terminal_size()
@@ -462,7 +477,7 @@ def collect_machine_fingerprint() -> MachineFingerprint:
         terminal_emulator=terminal,
         package_manager=_detect_package_manager(),
         python_version_major=sys.version_info.major,
-        is_tty=sys.stdout.isatty(),
+        is_tty=_is_tty(),
         terminal_columns=_get_terminal_columns(),
         wsl_distro=os.environ.get("WSL_DISTRO_NAME") or None,
         process_versions={

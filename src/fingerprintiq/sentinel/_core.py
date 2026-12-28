@@ -65,6 +65,8 @@ class SentinelInspectBody(TypedDict, total=False):
     authority: str
     scheme: str
     hasQuery: bool
+    aggregateOnly: bool
+    rawSampleRate: float
 
 
 _has_warned = False
@@ -80,6 +82,10 @@ def _warn_if_refused(response: httpx.Response) -> None:
         return
     _has_warned = True
     logging.getLogger("fingerprintiq").warning("Sentinel records nothing. %s", error_text(response))
+
+
+def clamp_rate(value: float) -> float:
+    return max(0.0, min(1.0, value))
 
 
 def merge_headers(pairs: Iterable[tuple[str, str]]) -> dict[str, str]:
@@ -199,6 +205,9 @@ class Sentinel:
     `authority` is the public host callers use, such as "api.example.com". Set it
     when a proxy rewrites Host, or when your server accepts any Host: signed
     agents are checked against this value.
+
+    `raw_sample_rate` is the share of requests we list one by one, from 0 to 1.
+    The totals count all of them.
     """
 
     def __init__(
@@ -208,6 +217,7 @@ class Sentinel:
         endpoint: str = DEFAULT_ENDPOINT,
         timeout: float = DEFAULT_SENTINEL_TIMEOUT,
         authority: str | None = None,
+        raw_sample_rate: float = 1.0,
     ) -> None:
         if not api_key:
             raise ValueError("api_key is required")
@@ -215,6 +225,7 @@ class Sentinel:
         self._endpoint = endpoint
         self._timeout = timeout
         self._authority = authority
+        self._raw_sample_rate = clamp_rate(raw_sample_rate)
         self._sync_client: httpx.Client | None = None
         self._async_client: httpx.AsyncClient | None = None
 
@@ -239,6 +250,7 @@ class Sentinel:
         url: str,
         headers: Mapping[str, str],
         ip: str | None = None,
+        aggregate_only: bool = False,
     ) -> SentinelInspectBody:
         parsed = urlparse(url)
         sent_headers = redact_headers(headers)
@@ -250,6 +262,8 @@ class Sentinel:
             "path": path
             if signs_path(sent_headers.get("signature-input", ""))
             else mask_path(path),
+            "aggregateOnly": aggregate_only,
+            "rawSampleRate": self._raw_sample_rate,
         }
         if ip:
             body["ip"] = ip
@@ -267,14 +281,18 @@ class Sentinel:
         url: str,
         headers: Mapping[str, str],
         ip: str | None = None,
+        aggregate_only: bool = False,
     ) -> SentinelResult:
-        """Classify one request.
+        """Classify one request, whatever its path is.
 
         `ip` is the caller's address, if you have it from a source callers cannot
         forge. IP-range verification of agents only runs when it is set.
+        `aggregate_only` counts the request in the totals and does not list it.
         """
         client = self._get_sync()
-        body = self._build_body(method=method, url=url, headers=headers, ip=ip)
+        body = self._build_body(
+            method=method, url=url, headers=headers, ip=ip, aggregate_only=aggregate_only
+        )
         try:
             response = client.post(SENTINEL_PATH, json=body)
         except httpx.HTTPError as exc:
@@ -290,13 +308,14 @@ class Sentinel:
         url: str,
         headers: Mapping[str, str],
         ip: str | None = None,
+        aggregate_only: bool = False,
     ) -> SentinelResult:
         client = self._get_async()
+        body = self._build_body(
+            method=method, url=url, headers=headers, ip=ip, aggregate_only=aggregate_only
+        )
         try:
-            response = await client.post(
-                SENTINEL_PATH,
-                json=self._build_body(method=method, url=url, headers=headers, ip=ip),
-            )
+            response = await client.post(SENTINEL_PATH, json=body)
         except httpx.HTTPError as exc:
             raise wrap_httpx_error(exc) from exc
         _warn_if_refused(response)
