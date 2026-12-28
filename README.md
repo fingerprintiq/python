@@ -39,7 +39,7 @@ if check.is_blocked:
 account = create_account(body["email"], must_confirm_email=check.needs_proof)
 ```
 
-- `is_blocked`: it is a bot, or one of your rules says block.
+- `is_blocked`: it is a bot, or one of your rules says block. It stays `True` when the same visit is sent again.
 - `needs_proof`: a rule says challenge, or there is no visit to look at. `problem` says why: `missing`, `unknown`, `used`, `too_old` or `unavailable`.
 - `visit`: [every field we have](https://docs.fingerprintiq.com/api/events), such as `check.visit["visitorId"]`. `None` when there is a `problem`. `check.visit["agent"]` is an AI agent or crawler: its `verified` is true only with proof.
 

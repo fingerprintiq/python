@@ -31,7 +31,7 @@ class VisitCheck:
 
     `visit` is the answer of https://docs.fingerprintiq.com/api/events, and None
     when there is a `problem`. `is_blocked`: one of your rules says block, or it
-    is a bot. `needs_proof`: a rule says challenge, or there is a `problem`, so
+    is a bot, also when the visit was used before or is too old. `needs_proof`: a rule says challenge, or there is a `problem`, so
     ask for a confirmed email, a code or the like. `problem` says why there is no
     visit: the page sent no ID, we do not know the ID, it was used before, it is
     too old, or we could not be asked.
@@ -43,8 +43,8 @@ class VisitCheck:
     problem: Problem | None = None
 
 
-def without(problem: Problem) -> VisitCheck:
-    return VisitCheck(visit=None, is_blocked=False, needs_proof=True, problem=problem)
+def without(problem: Problem, is_blocked: bool = False) -> VisitCheck:
+    return VisitCheck(visit=None, is_blocked=is_blocked, needs_proof=True, problem=problem)
 
 
 def use_request(request_id: str, use: str) -> tuple[str, dict[str, str]]:
@@ -57,7 +57,12 @@ def decide(response: httpx.Response, *, max_age: float, is_last_try: bool) -> Vi
     """The decision, or None to try again. Raises when we could not be asked."""
     status = response.status_code
     if status == 409:
-        return without("used")
+        try:
+            told = dict(response.json())
+        except (ValueError, TypeError):
+            told = {}
+        problem: Problem = "too_old" if told.get("problem") == "too_old" else "used"
+        return without(problem, told.get("isBlocked") is True)
     # The visit is saved just after the page got its answer.
     if status in (404, 429) or status >= 500:
         if not is_last_try:
@@ -67,12 +72,13 @@ def decide(response: httpx.Response, *, max_age: float, is_last_try: bool) -> Vi
     raise_for_status(response)
 
     visit = response.json()
-    if time.time() - visit["timestamp"] / 1000 > max_age:
-        return without("too_old")
     action = (visit.get("decision") or {}).get("action")
+    is_blocked = action == "block" or visit["verdicts"]["bot"]["result"]
+    if time.time() - visit["timestamp"] / 1000 > max_age:
+        return without("too_old", is_blocked)
     return VisitCheck(
         visit=visit,
-        is_blocked=action == "block" or visit["verdicts"]["bot"]["result"],
+        is_blocked=is_blocked,
         needs_proof=action == "challenge",
     )
 

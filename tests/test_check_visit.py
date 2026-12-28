@@ -59,6 +59,7 @@ def outcome(result: VisitCheck):
         (visit(bot=True), (True, False, None)),
         (visit(bot=True, action="challenge"), (True, True, None)),
         (visit(age=301), (False, True, "too_old")),
+        (visit(age=301, bot=True), (True, True, "too_old")),
     ],
 )
 @respx.mock
@@ -113,6 +114,23 @@ async def test_asks_for_proof_without_an_answer(check, answers, problem, calls):
     assert outcome(await check(on_error=errors.append)) == (False, True, problem)
     assert route.call_count == calls
     assert len(errors) == (1 if problem == "unavailable" else 0)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"problem": "used", "isBlocked": False}, (False, True, "used")),
+        ({"problem": "used", "isBlocked": True}, (True, True, "used")),
+        ({"problem": "too_old", "isBlocked": True}, (True, True, "too_old")),
+        ({"error": "This visit was used before"}, (False, True, "used")),
+        ([], (False, True, "used")),
+        (None, (False, True, "used")),
+    ],
+)
+@respx.mock
+async def test_a_refused_visit_stays_refused(check, body, expected):
+    respx.post(URL).mock(return_value=Response(409, json=body))
+    assert outcome(await check()) == expected
 
 
 @respx.mock
