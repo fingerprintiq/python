@@ -71,6 +71,14 @@ def raise_for_status(response: httpx.Response) -> None:
     )
 
 
+def error_text(response: httpx.Response) -> str:
+    """What our API says is wrong."""
+    try:
+        return str(response.json()["error"])
+    except (ValueError, KeyError, TypeError):
+        return f"Our API answered {response.status_code}."
+
+
 def wrap_httpx_error(exc: Exception) -> Exception:
     """Map httpx network exceptions to SDK errors."""
     if isinstance(exc, httpx.TimeoutException):
@@ -84,6 +92,7 @@ __all__ = [
     "USER_AGENT",
     "build_async_client",
     "build_sync_client",
+    "error_text",
     "raise_for_status",
     "wrap_httpx_error",
 ]

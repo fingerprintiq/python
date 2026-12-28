@@ -7,7 +7,7 @@
 
 Official Python SDK for [FingerprintIQ](https://fingerprintiq.com) — three products in one package:
 
-- **Identify** — server-side visitor lookup
+- **Identify** — check a visit from your page, look up a visitor
 - **Sentinel** — classify API callers as browsers, AI agents, CLI tools, or bots
 - **Pulse** — CLI usage analytics and machine fingerprinting
 
@@ -22,7 +22,34 @@ pip install 'fingerprintiq[fastapi]'   # + FastAPI / Starlette middleware
 
 Requires Python 3.9+.
 
-## Identify — server-side visitor lookup
+## Identify — check a visit
+
+The page sends the `requestId` that `identify()` gave it. Before you act on it, ask us what it was:
+
+```python
+import os
+from fingerprintiq import FingerprintIQ
+
+fiq = FingerprintIQ(api_key=os.environ["FINGERPRINTIQ_SECRET_KEY"])  # fiq_secret_...
+
+check = fiq.check_visit(body.get("requestId"), use="signup")
+if check.is_blocked:
+    return {"error": "We could not create this account."}, 403
+
+account = create_account(body["email"], must_confirm_email=check.needs_proof)
+```
+
+- `is_blocked`: it is a bot, or one of your rules says block.
+- `needs_proof`: a rule says challenge, or there is no visit to look at. `problem` says why: `missing`, `unknown`, `used`, `too_old` or `unavailable`.
+- `visit`: [every field we have](https://docs.fingerprintiq.com/api/events), such as `check.visit["visitorId"]`. `None` when there is a `problem`. `check.visit["agent"]` is an AI agent or crawler: its `verified` is true only with proof.
+
+A `requestId` is good for one signup, for 5 minutes (`max_age=300`, in seconds). `check_visit` tries again when the visit is not saved yet, never raises, and never blocks anybody because we could not be reached. It waits at most 2 seconds for each of 3 tries (`timeout=2`). A wrong key goes to the `fingerprintiq` logger, or to `on_error` if you pass a function.
+
+In async code: `await fiq.acheck_visit(...)`, with the same arguments.
+
+No account yet? Use `fiq_test_person` in the page and `fiq_secret_test` here.
+
+## Identify — look up a visitor
 
 ```python
 from fingerprintiq import FingerprintIQ
@@ -73,6 +100,8 @@ def handler(request: Request):
 
 The default middleware mode is `"background"` so FingerprintIQ inspection does not add network latency to the request path. Use `mode="blocking"` only when the handler needs `request.state.sentinel` before responding.
 
+The key must have **Sentinel** ticked under API Keys in the dashboard. When our API refuses the key, your requests go on and one warning in the `fingerprintiq` logger says why.
+
 ### Verified agents
 
 `result.agent` says which known agent, crawler, SDK or CLI the request claims to be. `verified` is true only when a Web Bot Auth signature or the operator's published IP list proves it. `contradicted` is true when a signature or the operator's own IP list disproves the claim. `reason` says why an agent is not verified. `identity` has the same answer in one word (`signed`, `ip_verified`, `declared` or `contradicted`), and `summary` explains it in a sentence.
@@ -100,6 +129,15 @@ pulse = Pulse(api_key="fiq_live_...", tool="my-cli", version="1.2.3")
 pulse.track("deploy", metadata={"duration_ms": 1234, "success": True})
 pulse.shutdown()  # or let atexit handle it
 ```
+
+Check that it works:
+
+```bash
+FINGERPRINTIQ_DEBUG=1 my-cli deploy
+# [fingerprintiq] Pulse sent 1 event for my-cli 1.2.3.
+```
+
+With `FINGERPRINTIQ_DEBUG=1`, Pulse also prints what went wrong, such as a key without the product Pulse. Without it, Pulse prints nothing, so your users never see this. It all goes to stderr.
 
 Honors `DO_NOT_TRACK=1` and `FINGERPRINTIQ_OPTOUT=1` out of the box. Set `respect_opt_out=False` to override.
 

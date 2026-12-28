@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import atexit
+import os
+import sys
 import threading
 from typing import Any
 
 import httpx
 
-from fingerprintiq._http import DEFAULT_ENDPOINT, USER_AGENT
+from fingerprintiq._http import DEFAULT_ENDPOINT, USER_AGENT, error_text
 from fingerprintiq.pulse._fingerprint import MachineFingerprint
 
 IDENTIFY_PATH = "/v1/pulse/identify"
@@ -16,6 +18,12 @@ EVENT_PATH = "/v1/pulse/event"
 
 DEFAULT_FLUSH_INTERVAL = 30.0
 DEFAULT_MAX_BATCH_SIZE = 25
+
+
+def _debug(message: str) -> None:
+    """For the people who build the CLI. Its users did not choose us, so they see nothing."""
+    if os.environ.get("FINGERPRINTIQ_DEBUG", "").strip().lower() in ("1", "true", "yes"):
+        print(f"[fingerprintiq] {message}", file=sys.stderr)
 
 
 class PulseTransport:
@@ -64,12 +72,25 @@ class PulseTransport:
         self._thread = threading.Thread(target=loop, daemon=True, name="fingerprintiq-pulse-flush")
         self._thread.start()
 
+    def _post(self, path: str, body: dict[str, Any]) -> httpx.Response | None:
+        """The answer, or None when it failed. Analytics must never break the CLI."""
+        try:
+            response = self._client.post(path, json=body)
+        except httpx.TimeoutException:
+            _debug("Pulse got no answer in time.")
+        except Exception as exc:
+            _debug(f"Pulse could not reach {self._endpoint}. {exc}")
+        else:
+            if response.is_success:
+                return response
+            _debug(f"Pulse API error: {response.status_code}. {error_text(response)}")
+        return None
+
     def identify(self, fingerprint: MachineFingerprint) -> None:
         try:
-            response = self._client.post(IDENTIFY_PATH, json=fingerprint.to_dict())
-            if 200 <= response.status_code < 300:
-                data = response.json()
-                self._machine_id = data.get("machineId")
+            response = self._post(IDENTIFY_PATH, fingerprint.to_dict())
+            if response is not None:
+                self._machine_id = response.json().get("machineId")
         except Exception:
             pass
 
@@ -95,10 +116,9 @@ class PulseTransport:
             "toolVersion": self._version,
             "events": batch,
         }
-        try:
-            self._client.post(EVENT_PATH, json=payload)
-        except Exception:
-            pass
+        if self._post(EVENT_PATH, payload) is not None:
+            events = "event" if len(batch) == 1 else "events"
+            _debug(f"Pulse sent {len(batch)} {events} for {self._tool} {self._version}.")
 
     def shutdown(self) -> None:
         if self._shutdown_event.is_set():

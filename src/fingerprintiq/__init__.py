@@ -7,6 +7,7 @@ from fingerprintiq._errors import (
     TimeoutError,
 )
 from fingerprintiq._version import __version__
+from fingerprintiq._visits import VisitCheck
 from fingerprintiq.identify import FingerprintIQ, IdentifyResult
 
 __all__ = [
@@ -16,5 +17,6 @@ __all__ = [
     "IdentifyResult",
     "RateLimitError",
     "TimeoutError",
+    "VisitCheck",
     "__version__",
 ]

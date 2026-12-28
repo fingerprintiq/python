@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from types import TracebackType
@@ -14,6 +15,7 @@ from fingerprintiq._http import (
     DEFAULT_ENDPOINT,
     build_async_client,
     build_sync_client,
+    error_text,
     raise_for_status,
     wrap_httpx_error,
 )
@@ -63,6 +65,21 @@ class SentinelInspectBody(TypedDict, total=False):
     authority: str
     scheme: str
     hasQuery: bool
+
+
+_has_warned = False
+
+
+def _warn_if_refused(response: httpx.Response) -> None:
+    """Log once why our API refuses the key.
+
+    Your requests go on without us, so it would only show as an empty dashboard.
+    """
+    global _has_warned
+    if response.status_code not in (401, 403) or _has_warned:
+        return
+    _has_warned = True
+    logging.getLogger("fingerprintiq").warning("Sentinel records nothing. %s", error_text(response))
 
 
 def merge_headers(pairs: Iterable[tuple[str, str]]) -> dict[str, str]:
@@ -262,6 +279,7 @@ class Sentinel:
             response = client.post(SENTINEL_PATH, json=body)
         except httpx.HTTPError as exc:
             raise wrap_httpx_error(exc) from exc
+        _warn_if_refused(response)
         raise_for_status(response)
         return SentinelResult.from_api(response.json())
 
@@ -281,6 +299,7 @@ class Sentinel:
             )
         except httpx.HTTPError as exc:
             raise wrap_httpx_error(exc) from exc
+        _warn_if_refused(response)
         raise_for_status(response)
         return SentinelResult.from_api(response.json())
 

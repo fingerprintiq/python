@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import TracebackType
@@ -17,6 +19,18 @@ from fingerprintiq._http import (
     build_sync_client,
     raise_for_status,
     wrap_httpx_error,
+)
+from fingerprintiq._visits import (
+    DEFAULT_MAX_AGE,
+    DEFAULT_VISIT_TIMEOUT,
+    PAUSE,
+    TRIES,
+    OnError,
+    VisitCheck,
+    decide,
+    unavailable,
+    use_request,
+    without,
 )
 
 
@@ -57,8 +71,9 @@ class IdentifyResult:
 class FingerprintIQ:
     """Synchronous Identify client.
 
-    Use this from Python backends to look up a visitor the browser SDK already
-    identified. It needs a secret key: public keys cannot read data. For async use, call `alookup()` / `aclose()` instead.
+    Use this from Python backends to check a visit the browser SDK sent you, or to
+    look up a visitor. It needs a secret key: public keys cannot read data. For
+    async use, call `acheck_visit()` / `alookup()` / `aclose()` instead.
 
     Example:
         >>> client = FingerprintIQ(api_key="fiq_secret_...")
@@ -129,6 +144,85 @@ class FingerprintIQ:
             raise wrap_httpx_error(exc) from exc
         raise_for_status(response)
         return IdentifyResult.from_api(response.json())
+
+    def check_visit(
+        self,
+        request_id: object,
+        *,
+        use: str = "",
+        max_age: float = DEFAULT_MAX_AGE,
+        timeout: float = DEFAULT_VISIT_TIMEOUT,
+        on_error: OnError | None = None,
+    ) -> VisitCheck:
+        """Check the `requestId` your page sent, before you act on it.
+
+        Never raises, and never blocks anybody because of us: without an answer
+        it asks for proof. `use` says what the visit is used for: one visit is
+        good for one signup, and for one login. `max_age` is the oldest visit to
+        accept and `timeout` the wait for each of 3 tries, both in seconds.
+        `on_error` is told when we could not be asked, such as with a wrong key.
+        Without it, the "fingerprintiq" logger is.
+
+        Example:
+            >>> check = client.check_visit(body["requestId"], use="signup")
+            >>> if check.is_blocked:
+            ...     abort(403)
+        """
+        if not isinstance(request_id, str) or not request_id:
+            return without("missing")
+        try:
+            path, body = use_request(request_id, use)
+            headers = {"Authorization": f"Bearer {self._api_key}"}
+            tries = 0
+            while True:
+                tries += 1
+                try:
+                    response = self._get_sync().post(
+                        path, json=body, headers=headers, timeout=timeout
+                    )
+                except httpx.TransportError as exc:
+                    if tries == TRIES:
+                        raise wrap_httpx_error(exc) from exc
+                else:
+                    check = decide(response, max_age=max_age, is_last_try=tries == TRIES)
+                    if check is not None:
+                        return check
+                time.sleep(PAUSE)
+        except Exception as exc:
+            return unavailable(exc, on_error)
+
+    async def acheck_visit(
+        self,
+        request_id: object,
+        *,
+        use: str = "",
+        max_age: float = DEFAULT_MAX_AGE,
+        timeout: float = DEFAULT_VISIT_TIMEOUT,
+        on_error: OnError | None = None,
+    ) -> VisitCheck:
+        """`check_visit()` for async code."""
+        if not isinstance(request_id, str) or not request_id:
+            return without("missing")
+        try:
+            path, body = use_request(request_id, use)
+            headers = {"Authorization": f"Bearer {self._api_key}"}
+            tries = 0
+            while True:
+                tries += 1
+                try:
+                    response = await self._get_async().post(
+                        path, json=body, headers=headers, timeout=timeout
+                    )
+                except httpx.TransportError as exc:
+                    if tries == TRIES:
+                        raise wrap_httpx_error(exc) from exc
+                else:
+                    check = decide(response, max_age=max_age, is_last_try=tries == TRIES)
+                    if check is not None:
+                        return check
+                await asyncio.sleep(PAUSE)
+        except Exception as exc:
+            return unavailable(exc, on_error)
 
     def close(self) -> None:
         if self._sync_client is not None:
