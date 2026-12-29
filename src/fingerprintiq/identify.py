@@ -28,9 +28,9 @@ from fingerprintiq._visits import (
     OnError,
     VisitCheck,
     decide,
+    no_visit,
     unavailable,
     use_request,
-    without,
 )
 
 
@@ -168,10 +168,10 @@ class FingerprintIQ:
             >>> if check.is_blocked:
             ...     abort(403)
         """
-        if not isinstance(request_id, str) or not request_id:
-            return without("missing")
+        if (refused := no_visit(request_id)) is not None:
+            return refused
         try:
-            path, body = use_request(request_id, use)
+            path, body = use_request(str(request_id), use)
             headers = {"Authorization": f"Bearer {self._api_key}"}
             tries = 0
             while True:
@@ -201,10 +201,10 @@ class FingerprintIQ:
         on_error: OnError | None = None,
     ) -> VisitCheck:
         """`check_visit()` for async code."""
-        if not isinstance(request_id, str) or not request_id:
-            return without("missing")
+        if (refused := no_visit(request_id)) is not None:
+            return refused
         try:
-            path, body = use_request(request_id, use)
+            path, body = use_request(str(request_id), use)
             headers = {"Authorization": f"Bearer {self._api_key}"}
             tries = 0
             while True:

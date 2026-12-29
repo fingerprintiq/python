@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from collections.abc import Mapping
@@ -46,6 +47,14 @@ class VisitCheck:
 
 def without(problem: Problem, is_blocked: bool = False) -> VisitCheck:
     return VisitCheck(visit=None, is_blocked=is_blocked, needs_proof=True, problem=problem)
+
+
+def no_visit(request_id: object) -> VisitCheck | None:
+    """The answer for something that can't be one of our IDs, without asking, so
+    nobody can send one that looks like an outage of ours."""
+    if not isinstance(request_id, str) or not request_id:
+        return without("missing")
+    return None if re.fullmatch(r"[A-Za-z0-9_-]{1,100}", request_id) else without("unknown")
 
 
 def use_request(request_id: str, use: str) -> tuple[str, dict[str, str]]:

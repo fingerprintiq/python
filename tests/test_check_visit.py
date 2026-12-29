@@ -116,6 +116,16 @@ async def test_asks_for_proof_without_an_answer(check, answers, problem, calls):
     assert len(errors) == (1 if problem == "unavailable" else 0)
 
 
+@pytest.mark.parametrize("request_id", [".", "..", "a/b", "a\0b", "\ud800", "one\n", "x" * 101])
+@respx.mock
+async def test_knows_an_id_that_cant_be_ours_without_asking(check, request_id):
+    """So that nobody can fake an outage of ours."""
+    errors: list[Exception] = []
+    result = await check(request_id=request_id, on_error=errors.append)
+    assert outcome(result) == (False, True, "unknown")
+    assert (len(respx.calls), errors) == (0, [])
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [
